@@ -1,11 +1,50 @@
 """Video local quad tracking, loss re-detection, and physics-based transient frame rejection."""
 
-from collections import deque
+from collections import Counter, deque
 import cv2 as cv
 import numpy as np
 
-from line_reader import luminance, read_crop
+from line_reader import luminance, predict, read_crop
 from locator import canonicalize_quad, locate_lines, quad_iou, warp_line_quad
+
+
+def _suffix_risk(frame, quad, text, pad_x, pad_y):
+    """Veto only. Extra digits outside the detection may belong to another display."""
+    prefix = text.replace(".", "")
+    digits = len(prefix.lstrip("-"))
+
+    def probe(width):
+        q = canonicalize_quad(quad).copy()
+        q[1:3] += (q[1:3] - q[[0, 3]]) * (width / digits)
+        crop = warp_line_quad(frame, q, pad_x, pad_y)
+        if crop is None:
+            return []
+        return [s for s, confidence in predict(crop, True, third=True, compact=True)
+                if confidence >= 0.5]
+
+    # Different views can agree on the next digit but miss its decimal point.
+    def extra(s):
+        stripped = s.replace(".", "")
+        if s.count(".") <= 1 and stripped.startswith(prefix):
+            tail = stripped[len(prefix):]
+            if tail.isdigit():
+                return tail[0]
+        return None
+
+    votes = Counter(d for s in probe(1.0) if (d := extra(s)) is not None)
+    if not votes or max(votes.values()) < 2:
+        return False
+    digit = votes.most_common(1)[0][0]
+    # At a shorter distance a decimal point may be visible before the digit.
+    return sum(extra(s) == digit or ("." not in text and s == text + ".")
+               for s in probe(2 / 3)) >= 2
+
+
+def read_quad_crop(frame, quad, crop, second=True, third=False, pad_x=0.04, pad_y=0.01):
+    value, status, score = read_crop(crop, second, third=third, auto=True)
+    if third and value and _suffix_risk(frame, quad, value, pad_x, pad_y):
+        return "", "truncated", score
+    return value, status, score
 
 
 def _roi_norm_gray(crop):
@@ -203,7 +242,7 @@ class QuadTracker:
 
     def feedback(self, frame, status, pad_x=0.04, pad_y=0.01, second=True, third=False):
         """Record recognition status; trigger full-frame re-detection if lost for lost_patience frames."""
-        if status == "ok":
+        if status in ("ok", "truncated"):
             self.bad_streak = 0
             return False
         self.bad_streak += 1
@@ -236,7 +275,7 @@ class QuadTracker:
             crop_chk = warp_line_quad(frame, dq, pad_x=pad_x, pad_y=pad_y)
             if crop_chk is None:
                 continue
-            _, st_chk, _ = read_crop(crop_chk, second, third=third, auto=True)
+            _, st_chk, _ = read_quad_crop(frame, dq, crop_chk, second, third, pad_x, pad_y)
             if st_chk == "ok":
                 best_cost = dist
                 best = dq
@@ -284,18 +323,22 @@ class QuadLineReader:
         if crop is None:
             val, status, score, patch = "", "format", 0.0, None
         else:
-            val, status, score = read_crop(crop, self.second, third=self.third, auto=True)
+            val, status, score = read_quad_crop(
+                frame, cur_q, crop, self.second, self.third, self.pad_x, self.pad_y
+            )
             patch = _roi_norm_gray(crop)
 
         # Guard against foreground clutter (e.g. moving cables on bezel) pulling tracker off a valid reading
         if (
             self.tracker is not None
-            and status != "ok"
+            and status not in ("ok", "truncated")
             and float(np.max(np.abs(cur_q - prev_q))) >= 1.0
         ):
             crop_prev = warp_line_quad(frame, prev_q, pad_x=self.pad_x, pad_y=self.pad_y)
             if crop_prev is not None:
-                v_p, st_p, sc_p = read_crop(crop_prev, self.second, third=self.third, auto=True)
+                v_p, st_p, sc_p = read_quad_crop(
+                    frame, prev_q, crop_prev, self.second, self.third, self.pad_x, self.pad_y
+                )
                 if st_p == "ok":
                     cur_q = prev_q
                     self.tracker.quad = prev_q.copy()
@@ -310,7 +353,9 @@ class QuadLineReader:
                 cur_q = self.tracker.quad.copy()
                 crop2 = warp_line_quad(frame, cur_q, pad_x=self.pad_x, pad_y=self.pad_y)
                 if crop2 is not None:
-                    val, status, score = read_crop(crop2, self.second, third=self.third, auto=True)
+                    val, status, score = read_quad_crop(
+                        frame, cur_q, crop2, self.second, self.third, self.pad_x, self.pad_y
+                    )
                     patch = _roi_norm_gray(crop2)
 
         self.last_quad = cur_q.copy()

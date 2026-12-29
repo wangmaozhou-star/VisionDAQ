@@ -520,7 +520,7 @@ class App:
             return
         try:
             from locator import locate_lines, warp_line_quad
-            from line_reader import read_crop
+            from tracker import read_quad_crop
         except Exception as exc:
             return messagebox.showerror("自动定位加载失败", str(exc))
 
@@ -533,7 +533,7 @@ class App:
             crop = warp_line_quad(self.frame, d["quad"])
             if crop is None:
                 continue
-            val, st, _ = read_crop(crop, third=third, auto=True)
+            val, st, _ = read_quad_crop(self.frame, d["quad"], crop, third=third)
             if st == "ok":
                 verified.append(d)
             elif d["score"] >= 0.65:
