@@ -1,0 +1,25 @@
+<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VisionDAQ · 极端样本</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#10161e;color:#e2ebef;font:15px/1.5 system-ui}header{padding:28px 4% 22px;border-top:4px solid #fc9358}header b{color:#fc9358;font:600 13px monospace;letter-spacing:2px}h1{font-size:30px;margin:6px 0}p{margin:0;color:#b0bfcd}nav{background:#202c38;position:sticky;top:0;z-index:1;padding:12px 4%}main{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,360px),1fr));gap:17px;padding:20px 4%}
+article{border:1px solid #33414b;background:#1d2833;border-radius:12px;overflow:hidden}section{height:263px;background:#080d14;cursor:pointer}svg{width:100%;height:100%}footer{padding:14px 15px}strong{color:#ffad79}small{display:block;color:#acbdcc;margin-top:6px}a{color:#8ad8df;text-decoration:none}footer a{float:right}select{background:#111d28;color:white;border:1px solid #506171;padding:6px;font:inherit;border-radius:6px;margin:3px}label{white-space:nowrap;margin:0 9px}input{accent-color:#fc9358}#count{color:#aec1d3;font-size:14px}body:not(.on) g,body:not(.answers) strong{display:none}
+</style>
+<header><b>VISIONDAQ　/　02　 STRESS TEST</b><h1>这块表还能读吗？</h1><p>点图切换清晰底图，再点返回。默认隐藏原始设定值。极端图未经人工可读性审核，完全过曝的读数区标记为拒读。</p></header>
+<nav><select id="fx"><option value="">全部干扰</option></select><select id="kind"><option value="">LCD + LED</option><option>LCD</option><option>LED</option></select><label><input id="mix" type="checkbox">仅叠加</label><label><input id="ans" type="checkbox">显示设定值</label><label><input id="mark" type="checkbox">标注位置</label><span id="count"></span></nav>
+<main id="grid"></main><script>
+const all=/*SAMPLES*/,el=id=>document.getElementById(id),fx={oblique:'大角度斜拍',window:'窗格倒影',crack:'玻璃裂纹',wet:'水滴折射',wire:'导线遮挡',flare:'强光眩斑',rolling:'扫描暗带',bleed:'屏幕破损',curve:'波浪畸变',shake:'手抖重影',sideways:'侧转',blackout:'完全过曝'};
+Object.entries(fx).forEach(([k,v])=>el('fx').add(new Option(v,k)));
+function photo(d,show){
+ if(show)return '<img style="width:100%;height:100%;object-fit:contain" src="'+d.clean+'">';
+ return '<svg viewBox="0 0 '+d.width+' '+d.height+'"><image width="'+d.width+'" height="'+d.height+'" href="'+d.file+'"/><g fill="none" stroke="#21ffa0" stroke-width="1.6">'+d.polygons.map(p=>'<polygon points="'+p.map(q=>q.join(',')).join(' ')+'"/>').join('')+(d.dot?'<circle stroke="#ff56c0" cx="'+d.dot[0]+'" cy="'+d.dot[1]+'" r="7"/>':'')+'</g></svg>';
+}
+function show(){
+ let rows=all.filter(d=>(!el('fx').value||d.layers.includes(el('fx').value))&&(!el('kind').value||d.display===el('kind').value)&&(!el('mix').checked||d.layers.length>1));
+ el('count').textContent=rows.length+' / '+all.length+' 对';
+ el('grid').innerHTML=rows.map(d=>'<article><section title="切换原图" data-id="'+d.id+'">'+photo(d,false)+'</section><footer><a href="'+d.file+'">#'+String(d.id).padStart(3,'0')+' ↗</a>'+d.layers.map(k=>fx[k]).join(' + ')+'　<strong>'+d.target+'</strong><small>'+d.display+'　·　偏航 '+Math.round(d.camera.yaw)+'°　俯仰 '+Math.round(d.camera.pitch)+'°　旋转 '+Math.round(d.camera.roll)+'°　·　'+(d.reject?'拒读':'待核验')+'</small></footer></article>').join('');
+}
+el('grid').onclick=e=>{const s=e.target.closest('section');if(s)s.innerHTML=photo(all[+s.dataset.id],!!s.querySelector('svg'))};
+for(const id of ['fx','kind','mix'])el(id).onchange=show;
+el('ans').onchange=()=>document.body.classList.toggle('answers',el('ans').checked);
+el('mark').onchange=()=>document.body.classList.toggle('on',el('mark').checked);show()
+</script></html>

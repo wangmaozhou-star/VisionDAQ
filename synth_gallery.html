@@ -1,0 +1,26 @@
+<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VisionDAQ · 合成仪表样图库</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eff3f5;color:#183142;font:15px/1.5 system-ui}header{background:#0f2333;color:white;padding:26px 5%;border-top:4px solid #51ddbc}
+h1{margin:4px 0 8px;font-size:27px}header b{color:#6cf3d1;letter-spacing:3px;font-size:12px}header p{color:#ccdae2;margin:0}nav{background:white;padding:12px 5%;position:sticky;top:0;z-index:2;box-shadow:0 1px 8px #0d203011}
+select,button{padding:7px 10px;font:inherit;border-radius:6px;border:1px solid #c9d7de;background:white;color:#173843;margin:2px}
+label{margin:0 12px}main{display:grid;gap:16px;grid-template-columns:repeat(auto-fill,minmax(min(100%,315px),1fr));padding:22px 5%}
+article{background:white;overflow:hidden;border-radius:10px}section{height:176px;display:flex;align-items:center;justify-content:center;background:#253543}svg{width:95%;height:92%}footer{padding:12px 14px}strong{font:700 21px Consolas,monospace;color:#05675b}em{color:#b54a17;font-style:normal;font-weight:bold}small{display:block;color:#5c7481;margin-top:5px}a{float:right;color:#3c6074;text-decoration:none}#total{white-space:nowrap;color:#497580}body:not(.on) g{display:none}
+</style>
+<header><b>VISIONDAQ　 /　 SYNTHETIC 01</b><h1>合成仪表样图库</h1><p>每张图由程序绘制。可切换字符轮廓和小数点标注，点击编号打开原始 JPEG。刷新帧没有唯一读数，单独标为拒读。</p></header>
+<nav><select id="kind"><option value="">全部屏幕</option><option>LCD</option><option>LED</option></select>
+<select id="fx"><option value="">全部条件</option></select>
+<select id="format"><option value="">全部格式</option><option value="minus">含负号</option><option value="zero">前导零</option><option value="tiny">小数点直径偏小的低分辨率图</option><option value="integer">整数</option></select>
+<label><input type="checkbox" id="mark">查看标注</label><span id="total"></span></nav><main id="grid"></main>
+<script>
+const all=/*SAMPLES*/,el=id=>document.getElementById(id),fx={clear:'清晰',tilt:'倾斜与透视',glare:'玻璃反光',soft:'低分辨率与模糊',shadow:'局部阴影',ghost:'未点亮段可见',refresh:'刷新过渡'};
+Object.entries(fx).forEach(([k,v])=>el('fx').add(new Option(v,k)));
+function show(){
+ let key=el('format').value;
+ let rows=all.filter(d=>(!el('kind').value||d.display===el('kind').value)&&(!el('fx').value||d.effect===el('fx').value)&&(!key||({minus:d.target.startsWith('-'),zero:/^-?0\d/.test(d.target),tiny:d.dot&&d.height<70,integer:!d.dot})[key]));
+ el('total').textContent=rows.length+' / '+all.length+' 张';
+ el('grid').innerHTML=rows.map(d=>'<article><section><svg viewBox="0 0 '+d.width+' '+d.height+'"><image width="'+d.width+'" height="'+d.height+'" href="'+d.file+'"/><g fill="none" stroke="#15f9bb" stroke-width="'+d.height/120+'">'+d.polygons.map(p=>'<polygon points="'+p.map(q=>q.join(',')).join(' ')+'"/>').join('')+(d.dot?'<circle stroke="#ff57da" cx="'+d.dot[0]+'" cy="'+d.dot[1]+'" r="'+d.height*.05+'"/>':'')+'</g></svg></section><footer><a href="'+d.file+'">#'+String(d.id).padStart(4,'0')+' ↗</a>'+(d.reject?'<em>拒读 · '+d.previous+' → '+d.target+'</em>':'<strong>'+d.expected+'</strong>')+'<small>'+d.display+'　·　'+fx[d.effect]+'　·　'+d.width+' × '+d.height+' px</small></footer></article>').join('');
+}
+for(let id of ['kind','fx','format'])el(id).onchange=show;
+el('mark').onchange=()=>document.body.classList.toggle('on',el('mark').checked);show()
+</script></html>

@@ -1,0 +1,25 @@
+<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>VisionDAQ · 同帧对比</title>
+<style>
+body{background:#f2f5f8;color:#112735;margin:0;font:15px/1.55 system-ui}header{background:#102839;color:white;border-top:5px solid #3de2ba;padding:26px max(4vw,calc(50% - 560px))}main{max-width:1120px;margin:auto;padding:20px}h1{margin:6px 0;font-size:28px}header small{color:#68e4ca;letter-spacing:2px}a{color:#126f75}select{font:inherit;padding:8px;margin:4px 6px 4px 0;border:1px solid #abc;border-radius:6px}#cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px;margin:16px 0}article{background:white;padding:14px;border-radius:10px}strong{display:block;font-size:24px}section{overflow:auto;max-height:68vh}table{border-collapse:collapse;width:100%;background:white;white-space:nowrap}td,th{text-align:center;padding:9px;border-bottom:1px solid #dee6ed}th{background:#203c50;color:white;position:sticky;top:0}td{font:16px Consolas,monospace}small,p{font-size:14px}td:first-child{font:14px system-ui}img{width:142px;max-height:94px;object-fit:contain;vertical-align:middle}.ok{color:#006f58;background:#e3f7ef}.bad{color:#a32a18;background:#ffebe3}.na{color:#667a8d}details{margin:14px 0}summary{cursor:pointer}#scope{color:#42596b}
+</style><header><small>VISIONDAQ　 /　 CPU · FP32</small><h1>同一画面，三种读法</h1>冻结原框与参考值，按完整字符串评分。小数点、负号、前导零均须一致。</header>
+<main><select id="group"><option value="blind">跨设备复测</option><option value="original">原三段样片</option><option value="accepted">仅 OpenCV 有输出的追加样本</option><option value="tablet">普通字体对照</option></select><select id="clip"></select><select id="filter"><option value="">显示全部</option><option value="svtr">LightSVTR 误读</option><option value="crnn">CRNN 误读</option><option value="opencv">OpenCV 误读</option><option value="different">结果有分歧</option></select>
+<div id="cards"></div><div id="scope"></div><details><summary>测试方法与限制</summary>
+<p>沿用历史抽帧和人工看图转录的参考值，未重新训练。OpenCV 取原自动校准结果，校准失败计为无输出。两个 Anshin 模型均输入相同原始框，灰度、按高度缩放、宽度上限 256、右侧补黑，贪心 CTC 解码后去空格。无跟踪、旋转、纠错或置信度过滤。USB 双路必须分出两行才能归属通道。CRNN 无换行字符，单行原文保留在 <a href="test.csv">USB 原始输出</a>。</p>
+<p>补读是看过结果后的探索。保留原算法已有输出，仅在留空且已自动找到小数点、位数一致时，用 LightSVTR 补读，缺点时按校准位置插入。未验证换挡，不属于独立盲测。追加样本与平板不并入主统计。绿色为匹配，红色为误读，横线表示无可归属输出。</p></details>
+<section><table><thead><tr><th>仪表 / 帧</th><th>原框</th><th>参考</th><th>OpenCV</th><th>CRNN</th><th>LightSVTR</th><th>探索补读</th></tr></thead><tbody id="rows"></tbody></table></section>
+<p><a href="comparison.csv">逐项 CSV</a>　<a href="runtime.json">模型哈希与计时</a>　<a href="https://github.com/Tinnci/anshin/tree/main/seven_segment_ocr">Anshin 项目</a></p></main>
+<script>
+const data=/*DATA*/,el=id=>document.getElementById(id),models=['opencv','crnn','svtr','fallback'],names=['OpenCV','CRNN','LightSVTR','探索补读'];
+function render(reset){
+ let a=data.filter(d=>d.group===el('group').value);
+ if(reset)el('clip').innerHTML='<option value="">全部通道</option>'+[...new Set(a.map(d=>d.name.trim()))].map(n=>'<option>'+n+'</option>').join('');
+ a=a.filter(d=>!el('clip').value||d.name.trim()===el('clip').value);
+ let b=a.filter(d=>d.reference!=='?');
+ el('cards').innerHTML=models.map((m,i)=>{let n=b.filter(d=>d[m]===d.reference).length,w=b.filter(d=>d[m]&&d[m]!==d.reference).length;return '<article>'+names[i]+'<strong>'+n+' / '+b.length+'</strong>误读 '+w+'　无输出 '+(b.length-n-w)+'</article>'}).join('');
+ let f=el('filter').value;
+ let shown=a.filter(d=>!f||(f==='different'?new Set(models.map(m=>d[m])).size>1:d.reference!=='?'&&d[f]&&d[f]!==d.reference));
+ el('scope').textContent='上方为所选通道全部可核对项。下方展示 '+shown.length+' 项，问号表示参考不明，已从评分排除。';
+ el('rows').innerHTML=shown.map(d=>'<tr><td>'+d.name+'<br>#'+d.frame+'</td><td><img loading="lazy" src="data:image/jpeg;base64,'+d.pic+'"></td><td>'+d.reference+'</td>'+models.map(m=>'<td class="'+(!d[m]||d.reference==='?'?'na':d[m]===d.reference?'ok':'bad')+'">'+(d[m]||'—')+'</td>').join('')+'</tr>').join('');
+}
+el('group').onchange=()=>render(true);el('clip').onchange=el('filter').onchange=()=>render(false);render(true);
+</script></html>

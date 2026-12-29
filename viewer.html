@@ -1,0 +1,55 @@
+<!doctype html><html lang="zh-CN"><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VisionDAQ · 录像复核</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;padding:4vw;max-width:1120px;background:#f3f5f8;color:#152b3e;font:16px/1.65 "Segoe UI","Microsoft YaHei",sans-serif}
+header{font-weight:bold;color:#006958;letter-spacing:2px}h1{font-size:clamp(24px,4vw,38px);margin:12px 0}p{color:#496177;margin:8px 0 18px}
+nav{display:flex;gap:6px;flex-wrap:wrap}button,a{font:inherit;color:#145c56;cursor:pointer}button{border:1px solid #c5d7da;border-radius:7px;padding:8px 12px;background:white}button.active{background:#123646;color:white}
+section{background:white;padding:20px;margin:15px 0;border-radius:14px;border:1px solid #dee7ea}#line{width:100%;height:265px;display:block;cursor:crosshair}#grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(103px,1fr));gap:8px}#grid button{padding:4px;font-size:14px;font-variant-numeric:tabular-nums}#grid div{background-size:800% 500%;width:100%}.bad{background:#fff2dc;color:#863800;border-color:#f1b36d}strong{font-size:19px}#info{font-variant-numeric:tabular-nums}small{display:block;color:#546c81}a{float:right}h2{font-size:20px;margin:0}label{cursor:pointer}#detail{margin:12px 0}#filter{accent-color:#126b60}
+</style>
+<header>VISIONDAQ　 /　 实测 01</header><h1>从仪表录像中读取电压和电流</h1>
+<p id="summary"></p><nav id="tabs"></nav>
+<section><a id="csv">逐帧 CSV ↓</a><strong id="metric"></strong><canvas id="line"></canvas><div id="info"></div>
+<small>移动指针查看逐帧读数。橙色短线标记未输出的帧，未补值。缩小时多个点会重叠。</small></section>
+<section><h2>抽帧核对</h2><p>每路先等间距取 40 帧，再随机追加 24 帧。图片下方为程序输出，点击可查看人工记录。USB 红排为电压，蓝排为电流。</p>
+<label><input type="checkbox" id="filter"> 只看未匹配的样本</label><div id="detail"></div><div id="grid"></div></section>
+<p>所有数据来自三段固定机位录像，人工标定显示区域、三位数字位置、极性和小数点位置。前两段是同款万用表，后两路来自同一台 USB 测试仪。人工核对的是画面读数，无法据此判断仪器的测量误差。两次抽样来自相同视频，不能代表新设备准确率。</p>
+<script>
+const data=/*DATA*/, el=id=>document.getElementById(id),all=data.flatMap(d=>d.audit)
+const num=(a,s)=>a.filter(t=>t[2]===s).length
+el("summary").textContent="3 段录像 · 4 路读数　｜　人工核对 "+all.length+" 项，其中 "+num(all,"match")+" 项一致，"+num(all,"miss")+" 项留空，"+num(all,"wrong")+" 项误读。"
+let d,idx=0,active=0
+const fmt=t=>Math.floor(t/60)+" 分 "+(t%60).toFixed(2)+" 秒"
+function plot(){
+const c=el("line"),w=c.clientWidth,h=c.clientHeight,s=devicePixelRatio||1
+c.width=w*s;c.height=h*s;const g=c.getContext("2d");g.scale(s,s)
+let a=d.values.filter(v=>v!=null),l=Math.min(...a),u=Math.max(...a),pad=48,T=d.times.at(-1)
+let x=i=>pad+(w-pad-12)*d.times[i]/T,y=v=>22+(u-v)*184/(u-l||1)
+g.font="12px Segoe UI";g.fillStyle="#516778"
+for(let j=0;j<=4;j++){let v=l+(u-l)*j/4;g.fillText(v.toFixed(3),0,y(v)+4);g.fillStyle="#e8edf2";g.fillRect(pad,y(v),w-pad-10,1);g.fillStyle="#516778";g.fillText((T*j/4).toFixed(0)+"s",pad+(w-pad-28)*j/4-7,251)}
+g.strokeStyle="#00796b";g.lineWidth=1.3;g.beginPath();let last=false
+d.values.forEach((v,i)=>{if(v==null){g.fillStyle="#dc8637";g.fillRect(x(i),219,1,7);last=false;return} if(last)g.lineTo(x(i),y(v));else g.moveTo(x(i),y(v));last=true});g.stroke()
+g.fillStyle="#253b58";g.fillRect(x(idx),11,1,220)
+el("info").textContent=fmt(d.times[idx])+"　·　第 "+(idx+1)+" 帧　·　"+(d.values[idx]==null?"未输出":d.values[idx].toFixed(2)+" "+d.unit)
+}
+function gallery(){
+let grid=el("grid");grid.replaceChildren();el("detail").textContent=""
+d.audit.forEach(([i,v,result],j)=>{
+if(el("filter").checked&&result==="match")return
+let b=document.createElement("button"),f=document.createElement("div"),r=j%40
+f.style.backgroundImage="url("+d.images[+(j>=40)]+")";f.style.aspectRatio="150 / "+(d.name==="test"?115:80)
+f.style.backgroundSize="800% "+(j<40?500:300)+"%";f.style.backgroundPosition=(r%8)*100/7+"% "+Math.floor(r/8)*100/(j<40?4:2)+"%"
+b.append(f,d.values[i]==null?"留空":d.values[i].toFixed(2)+" "+d.unit)
+if(result!=="match")b.className="bad"
+b.onclick=()=>{idx=i;plot();el("detail").textContent=(j<40?"等距":"追加")+" · "+fmt(d.times[i])+" · 人工 "+v+" "+d.unit+" · 程序 "+b.textContent}
+grid.append(b)})
+if(!grid.childElementCount)grid.textContent="本通道抽样全部一致。"
+}
+function select(k){
+active=k;d=data[k];idx=0;[...el("tabs").children].forEach((b,j)=>b.classList.toggle("active",j===k))
+el("metric").textContent="逐帧输出率 "+(100*d.values.filter(v=>v!=null).length/d.values.length).toFixed(2)+"%　·　抽样一致 "+num(d.audit,"match")+"/64"
+el("csv").href=d.name+".csv";plot();gallery()
+}
+data.forEach((entry,i)=>{let b=document.createElement("button");b.textContent=entry.title;b.onclick=()=>select(i);el("tabs").append(b)})
+el("line").onpointermove=e=>{let t=(e.offsetX-48)/(e.target.clientWidth-60)*d.times.at(-1);idx=d.times.findIndex(q=>q>=t);if(idx<0)idx=d.times.length-1;plot()}
+el("filter").onchange=gallery;window.onresize=plot;select(0)
+</script></html>

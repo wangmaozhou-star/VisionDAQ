@@ -1,0 +1,8 @@
+{
+  "coin": [{"unit":"V","left":87,"right":187,"x":110,"pitch":24,"width":14,"y":105,"height":45,"slant":5,"dot":[127,150],"digits":3,"places":2,"led":false,"bar":false}],
+  "rgb": [{"unit":"V","left":175,"right":305,"x":200,"pitch":33,"width":20,"y":304,"height":59,"slant":7,"dot":[223,363],"digits":3,"places":2,"led":false,"bar":false}],
+  "test": [
+    {"unit":"V","left":248,"right":580,"x":291,"pitch":99,"width":53,"y":255,"height":80,"slant":13,"dot":[349,337],"digits":3,"places":2,"led":true,"bar":true},
+    {"unit":"A","left":248,"right":580,"x":288,"pitch":98,"width":53,"y":389,"height":81,"slant":13,"dot":[347,469],"digits":3,"places":2,"led":true,"bar":true}
+  ]
+}
