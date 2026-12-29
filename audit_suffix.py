@@ -1,6 +1,7 @@
 """Recheck Gen 3 on fixed phase 5 boxes and synthetic right-edge cuts."""
 import csv
 import json
+import random
 from collections import Counter
 
 import cv2 as cv
@@ -31,6 +32,7 @@ def audit():
         for entry in generations["3"]["channels"].values()
         if entry["image"]
     }
+    rng = random.Random(7331)
     stats = Counter()
     with (OUT / "details.csv").open(encoding="utf-8-sig", newline="") as f:
         for row in csv.DictReader(f):
@@ -42,15 +44,17 @@ def audit():
                 continue
             key, quad = sources[row["image"]]
             image = frame(key)
-            cuts = (0, 0.15, 0.25, 0.35) if row["group"] == "scale" else (0,)
-            for cut in cuts:
+            cases = [("baseline", 0)]
+            if row["group"] == "scale":
+                cases.extend(("cut", f) for f in (0.15, 0.25, 0.35))
+                cases.extend(("random", rng.uniform(0.01, 0.40)) for _ in range(4))
+            for group, cut in cases:
                 q = canonicalize_quad(quad).copy()
                 q[1:3] -= cut * (q[1:3] - q[[0, 3]])
                 crop = warp_line_quad(image, q)
                 old = read_crop(crop, third=True, auto=True)[0]
                 if not cut and old != row["safe"]:
                     raise ValueError(f"Baseline mismatch for {key}")
-                group = "cut" if cut else "baseline"
                 if not old:
                     stats[group, "already rejected"] += 1
                     continue

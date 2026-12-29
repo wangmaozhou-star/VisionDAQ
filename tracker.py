@@ -13,14 +13,14 @@ def _suffix_risk(frame, quad, text, pad_x, pad_y):
     prefix = text.replace(".", "")
     digits = len(prefix.lstrip("-"))
 
-    def probe(width):
+    def probe(width, threshold=0.5):
         q = canonicalize_quad(quad).copy()
         q[1:3] += (q[1:3] - q[[0, 3]]) * (width / digits)
         crop = warp_line_quad(frame, q, pad_x, pad_y)
         if crop is None:
             return []
         return [s for s, confidence in predict(crop, True, third=True, compact=True)
-                if confidence >= 0.5]
+                if confidence >= threshold]
 
     # Different views can agree on the next digit but miss its decimal point.
     def extra(s):
@@ -32,12 +32,28 @@ def _suffix_risk(frame, quad, text, pad_x, pad_y):
         return None
 
     votes = Counter(d for s in probe(1.0) if (d := extra(s)) is not None)
-    if not votes or max(votes.values()) < 2:
+    if votes and max(votes.values()) >= 2:
+        digit = votes.most_common(1)[0][0]
+        # At a shorter distance a decimal point may be visible before the digit.
+        if sum(extra(s) == digit or ("." not in text and s == text + ".")
+               for s in probe(2 / 3)) >= 2:
+            return True
+
+    # A deeply clipped digit can look like a different final digit. Demand
+    # a stable alternative across two wider crops, never emit that alternative.
+    wide = probe(1.5, 0.8)
+    if len(wide) != 3 or len(set(wide)) != 1:
         return False
-    digit = votes.most_common(1)[0][0]
-    # At a shorter distance a decimal point may be visible before the digit.
-    return sum(extra(s) == digit or ("." not in text and s == text + ".")
-               for s in probe(2 / 3)) >= 2
+    candidate = wide[0]
+    alt = candidate.replace(".", "")
+    if (candidate.count(".") > 1 or candidate.endswith(".")
+            or alt == prefix or not alt.startswith(prefix[:-1])):
+        return False
+    tail = alt[len(prefix) - 1:]
+    if not tail.isdigit() or len(tail) > 2:
+        return False
+    return probe(1.25, 0.8).count(candidate) >= 2
+
 
 
 def read_quad_crop(frame, quad, crop, second=True, third=False, pad_x=0.04, pad_y=0.01):

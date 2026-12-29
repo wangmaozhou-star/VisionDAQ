@@ -12,11 +12,11 @@ class SuffixTests(unittest.TestCase):
         self.frame = np.zeros((80, 260, 3), np.uint8)
         self.quad = np.float32([[10, 10], [160, 10], [160, 60], [10, 60]])
 
-    def check(self, text, wide, near):
+    def check(self, text, wide, near, *more):
         original = self.quad.copy()
         reader = QuadLineReader(dict(quad=self.quad, generation=3), self.frame)
         with patch("tracker.read_crop", return_value=(text, "ok", 0.999)), patch(
-            "tracker.predict", side_effect=[[(v, 0.9) for v in view] for view in (wide, near)]
+            "tracker.predict", side_effect=[[(v, 0.9) for v in view] for view in (wide, near, *more, [])]
         ):
             result = reader.read(self.frame)
         np.testing.assert_array_equal(self.quad, original)
@@ -39,6 +39,21 @@ class SuffixTests(unittest.TestCase):
             (["1245"] * 3, []),
         ]:
             self.assertEqual(self.check("123", wide, near), ("123", "ok"))
+
+    def test_deep_cut_needs_consistent_alternative(self):
+        for candidate in ("2433", "248", "248.3"):
+            self.assertEqual(
+                self.check("243", ["243"] * 3, [candidate] * 3, [candidate] * 2),
+                ("", "truncated"),
+            )
+        for wide, confirm in [
+            (["248"] * 2, ["248"] * 3),
+            (["248"] * 3, ["248", "243", "243"]),
+            (["288"] * 3, ["288"] * 3),
+            (["243-"] * 3, ["243-"] * 3),
+            (["24345"] * 3, ["24345"] * 3),
+        ]:
+            self.assertEqual(self.check("243", ["243"] * 3, wide, confirm), ("243", "ok"))
 
     def test_no_extra_inference_for_legacy_or_rejected_values(self):
         for third, result in [(False, ("123", "ok", 1)), (True, ("", "format", 0))]:
