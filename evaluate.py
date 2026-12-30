@@ -19,6 +19,10 @@ def report(out=Path("out"), auto=False):
             ("test", "A", "USB · 电流"),
         ]:
             rows = list(csv.DictReader((out / (name + ".csv")).open()))
+            # A held display value is not a fresh measurement.
+            for row in rows:
+                if row[unit + "_status"].startswith("held:"):
+                    row[unit] = ""
             values = [float(row[unit]) if row[unit] else None for row in rows]
             times = [float(row["time_s"]) for row in rows]
             assert all(t > s for s, t in zip(times, times[1:]))

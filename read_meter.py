@@ -247,18 +247,35 @@ def scan(path, channels):
         c.release()
 
 
-def save_csv(path, channels, rows):
+def hold_last(rows, count):
+    """Forward-fill after temporal filtering. Never feed held values into recognition."""
+    last = [None] * count
+    for row in rows:
+        result = list(row)
+        for j in range(count):
+            k = 2 + 3 * j
+            value, status = row[k:k + 2]
+            if status == "ok" and value != "":
+                last[j] = (value, row[0])
+            elif value == "" and last[j] is not None:
+                result[k:k + 3] = [last[j][0], "held:" + status, ""]
+            result.append(last[j][1] if last[j] is not None else "")
+        yield result
+
+
+def save_csv(path, channels, rows, *, hold=False):
     with open(path, "w", newline="", encoding="utf8") as f:
         out = csv.writer(f)
         out.writerow(
             ["frame", "time_s"]
             + [q["unit"] + t for q in channels for t in ("", "_status", "_margin")]
+            + ([q["unit"] + "_source_frame" for q in channels] if hold else [])
         )
-        out.writerows(rows)
+        out.writerows(hold_last(rows, len(channels)) if hold else rows)
 
 
 if __name__ == "__main__":
     (ROOT / "out").mkdir(exist_ok=True)
     for name, channels in json.loads((ROOT / "profiles.json").read_text()).items():
         path = ROOT / "samples" / (name + (".mov" if name == "test" else ".mp4"))
-        save_csv(ROOT / "out" / (name + ".csv"), channels, scan(path, channels))
+        save_csv(ROOT / "out" / (name + ".csv"), channels, scan(path, channels), hold=True)

@@ -8,7 +8,7 @@ import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 from pathlib import Path
 import cv2 as cv
-from read_meter import ROOT, make_reader, centers, scan, save_csv
+from read_meter import ROOT, make_reader, centers, scan, save_csv, hold_last
 from calibrate import calibrate
 
 dark = "#102337"
@@ -24,6 +24,7 @@ fields = {
     "slant": "倾斜量",
 }
 reasons = {
+    "truncated": "末位可能出框",
     "format": "网络输出格式异常",
     "disagree": "多次识别不一致",
     "uncertain": "网络置信度低",
@@ -68,6 +69,7 @@ class App:
         w.option_add("*Font", ("Microsoft YaHei UI", 10))
         self.channels = []
         self.rows = []
+        self.display_rows = []
         self.cap = self.frame = self.path = None
         self.index = self.i = 0
         self.busy = self.zoom = False
@@ -104,7 +106,7 @@ class App:
             panel, text="—", font=("Consolas", 28, "bold"), fg="#086b60"
         )
         self.value.pack(pady=(8, 0))
-        self.status = ttk.Label(panel, text="打开录像或选择样片")
+        self.status = ttk.Label(panel, text="打开录像或选择样片", wraplength=270)
         self.status.pack()
         self.auto = tk.BooleanVar(value=True)
         self.neural = tk.BooleanVar(value=False)
@@ -199,8 +201,13 @@ class App:
         self.chart.pack(side="bottom", fill="x")
         self.chart.bind("<Configure>", lambda e: self.plot())
         self.chart.bind("<Button-1>", self.jump)
-        self.slider = ttk.Scale(main, command=self.seek)
-        self.slider.pack(side="bottom", fill="x", pady=10)
+        playback = ttk.Frame(main)
+        playback.pack(side="bottom", fill="x", pady=8)
+        self.hold = tk.BooleanVar(value=True)
+        ttk.Checkbutton(playback, text="拒读沿用上次读数", variable=self.hold).pack(side="right")
+        self.hold.trace_add("write", self.refresh_readings)
+        self.slider = ttk.Scale(playback, command=self.seek)
+        self.slider.pack(side="left", fill="x", expand=True, padx=(0, 10))
         self.image = tk.Canvas(main, bg="#192f43", highlightthickness=0)
         self.image.pack(fill="both", expand=True)
         self.image.bind("<Configure>", lambda e: self.draw())
@@ -250,6 +257,7 @@ class App:
 
     def clear(self):
         self.rows = []
+        self.display_rows = []
         self.info.config(text="")
         self.progress["value"] = 0
         self.chart.delete("all")
@@ -345,6 +353,7 @@ class App:
         self.photo = tk.PhotoImage(data=cv.imencode(".png", pic)[1].tobytes())
         a.create_image(w / 2, h / 2, image=self.photo)
         value, why = "", "左键框选数字"
+        held = False
         if q:
             if "quad" in q:
                 pts = []
@@ -369,17 +378,20 @@ class App:
                 color = mint if j < q["digits"] * 7 else "#ff9637"
                 a.create_oval(X - 3, Y - 3, X + 3, Y + 3, outline=color, width=2)
             try:
-                value, key, _ = make_reader(
-                    q, self.frame if "quad" in q else self.frame.shape
-                ).read(self.frame)
                 has_temporal = q.get("confirm") or q.get("temporal") in (
                     "confirm_next",
                     "confirm_both",
                     "transient_gate",
                 )
-                if has_temporal and self.rows and self.i < len(self.rows):
+                if self.i < len(self.display_rows):
                     k = 2 + 3 * self.index
-                    value, key = self.rows[self.i][k : k + 2]
+                    row = self.display_rows[self.i]
+                    value, key = row[k : k + 2]
+                    held = key.startswith("held:")
+                else:
+                    value, key, _ = make_reader(
+                        q, self.frame if "quad" in q else self.frame.shape
+                    ).read(self.frame)
                 prefix = (
                     ("CNN3-AUTO · " if "quad" in q else "CNN3 · ")
                     if q.get("generation") == 3
@@ -388,11 +400,16 @@ class App:
                     else (("CNN2 · " if q.get("second") else "CNN1 · ") if "line" in q else "")
                 )
                 why = prefix + reasons.get(key, key)
+                if held:
+                    source = row[2 + 3 * len(self.channels) + self.index]
+                    cause = key.split(":", 1)[1]
+                    age = row[1] - self.times[source]
+                    why = f"沿用第 {source} 帧 · 已过 {age:.3f} 秒 · {reasons.get(cause, cause)}"
                 if has_temporal and not self.rows:
                     why += " · 单帧预览"
             except ValueError:
                 why = "采样点越界，请重新框选"
-        self.value.config(text=value or "—")
+        self.value.config(text=value or "—", fg="#b45309" if held else "#086b60")
         self.status.config(text=f"帧 {self.i}  ·  {why}")
         self.cursor()
 
@@ -647,21 +664,29 @@ class App:
             self.rows = item
             self.times = [r[1] for r in item]
             self.progress["value"] = 100
-            return self.plot()
+            return self.refresh_readings()
         self.w.after(60, self.poll)
+
+    def refresh_readings(self, *_):
+        if not self.rows:
+            return
+        self.display_rows = (
+            list(hold_last(self.rows, len(self.channels))) if self.hold.get() else self.rows
+        )
+        self.draw()
+        self.plot()
 
     def plot(self):
         c = self.chart
         c.delete("all")
-        if not self.rows or self.index >= len(self.channels):
+        if not self.display_rows or self.index >= len(self.channels):
             return
-        values = [
-            float(r[2 + 3 * self.index]) if r[2 + 3 * self.index] else None
-            for r in self.rows
-        ]
+        k = 2 + 3 * self.index
+        values = [float(r[k]) if r[k] else None for r in self.display_rows]
+        held = [r[k + 1].startswith("held:") for r in self.display_rows]
         valid = [v for v in values if v is not None]
         self.info.config(
-            text=f"有效 {len(valid)} / {len(values)} 帧  ·  空缺 {len(values)-len(valid)}"
+            text=f"实测 {len(valid)-sum(held)} · 沿用 {sum(held)} · 空缺 {len(values)-len(valid)}"
         )
         if not valid:
             return
@@ -671,24 +696,21 @@ class App:
             c.create_text(5, y, text=f"{v:g}", fill="white", anchor="w")
             c.create_line(60, y, c.winfo_width() - 20, y, fill="#355067")
         path = []
-        for t, v in zip(self.times, values):
-            if v is None:
-                if path:
-                    c.create_line(*path, *path[-2:], fill=mint, width=2)
-                path = []
-            else:
-                path.extend(
-                    [
-                        60 + t * self.dx,
-                        110 - 92 * (v - lo) / (hi - lo) if hi != lo else 64,
-                    ]
-                )
+        color = mint
+        for t, v, carried in zip(self.times, values, held):
+            next_color = "#ffac54" if carried else mint
+            if path and (v is None or color != next_color):
+                c.create_line(*path, *path[-2:], fill=color, width=2)
+                path = [] if v is None else path[-2:]
+            if v is not None:
+                color = next_color
+                path.extend([60 + t * self.dx, 110 - 92 * (v - lo) / (hi - lo) if hi != lo else 64])
         if path:
-            c.create_line(*path, *path[-2:], fill=mint, width=2)
+            c.create_line(*path, *path[-2:], fill=color, width=2)
         c.create_text(
             60,
             131,
-            text=f"0 — {self.times[-1]:.2f} s     点击曲线查看原帧",
+            text=f"0 — {self.times[-1]:.2f} s     点击查看原帧" + (" · 橙色为沿用值" if any(held) else ""),
             anchor="w",
             fill="white",
         )
@@ -723,7 +745,7 @@ class App:
             if Path(p).suffix.lower() != ".csv":
                 return messagebox.showerror("导出失败", "请选择 CSV 文件")
             try:
-                save_csv(p, self.channels, self.rows)
+                save_csv(p, self.channels, self.rows, hold=self.hold.get())
             except OSError as ex:
                 messagebox.showerror("导出失败", str(ex))
 
